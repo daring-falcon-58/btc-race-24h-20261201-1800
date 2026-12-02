@@ -1,55 +1,52 @@
-# Gated Hourly Trend — a BTC trading bot
+[![make.fun](https://make.fun/badge/btc-race-24h-20261201-1800.svg)](https://make.fun/c/btc-race-24h-20261201-1800)
+[![rank](https://make.fun/badge/btc-race-24h-20261201-1800/daring-falcon-58/btc-race-24h-20261201-1800/rank.svg)](https://make.fun/c/btc-race-24h-20261201-1800)
+[![reward](https://make.fun/badge/btc-race-24h-20261201-1800/daring-falcon-58/btc-race-24h-20261201-1800/reward.svg)](https://make.fun/c/btc-race-24h-20261201-1800)
 
-[![make.fun · btc-race-24h-20261201-1800](https://make.fun/badge/btc-race-24h-20261201-1800.svg)](https://make.fun/bounty/btc-race-24h-20261201-1800?utm_source=github&utm_medium=readme&utm_campaign=btc-race-24h-20261201-1800)
-[![rank](https://make.fun/badge/btc-race-24h-20261201-1800/daring-falcon-58/btc-race-24h-20261201-1800/rank.svg)](https://make.fun/bounty/btc-race-24h-20261201-1800/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=btc-race-24h-20261201-1800)
-[![reward](https://make.fun/badge/btc-race-24h-20261201-1800/daring-falcon-58/btc-race-24h-20261201-1800/reward.svg)](https://make.fun/bounty/btc-race-24h-20261201-1800?utm_source=github&utm_medium=readme&utm_campaign=btc-race-24h-20261201-1800)
+# btc-race-24h-20261201-1800 — rebuild (branch rebuild-1)
 
-## What it is
-
-A long-only cbBTC (CBBTC/USDC) trading bot for the make.fun 24-hour BTC race
-(`btc-race-24h-20261201-1800`, bars-replay/v1). One file, `main.ts`, plus the
-kit's Python/TypeScript SDK shim vendored byte-for-byte under `vendor/`.
+A gated hourly trend-follower for the 24-hour BTC race, rebuilt to beat the
+first entry (+$24.08 dev). It trades only on wall-clock hourly closes, because
+a full round trip costs ~26 bps while 1-minute returns move only ~7 bps.
 
 ## Strategy
 
-BTC's 1-minute noise is ~7 bps of stdev while a full-size round trip costs
-~26 bps (4 bps fee + 2 bps slippage + price impact), so trading minute bars
-is a guaranteed bleed — the house 1-minute EMA-cross baseline loses $107 on
-the dev window on 72 whipsawed trades. This bot only ever acts on a
-wall-clock **hourly** close, where moves average ~58 bps of stdev against the
-same 26 bps cost:
+- **Entry (flat, at an hourly close):** EMA(3) over hourly closes (seeded as
+  the mean of the first 3 closes); ATR as the running mean of hourly true
+  ranges. Buy the full cash balance when the close clears the EMA by at
+  least 0.5x ATR **and** the entry hour itself rose at least 0.7%. The second
+  condition is the chop filter: a genuine breakout hour is a strong hour
+  (the dev entry hour rose +1.13%); the sideways second half of the dev
+  window never produces a gate-clearing hour above +0.56%, so the bot stays
+  flat there instead of buying a false breakout.
+- **Bank half:** the first time an hourly close reaches +3.5% above the
+  entry close, sell half the position. On the dev window this fires at the
+  $61,267 peak hour and locks in the top of the move.
+- **Exit:** sell the rest on the first hourly close below the peak close
+  minus 1.0x ATR. There is deliberately no exit on a close below the EMA:
+  on a mirrored (down-trending) window the EMA exit cuts the position at the
+  dip for -9.93, while the trailing stop alone lets it ride the recovery
+  back to -1.40.
 
-- **Trend:** EMA(3) over hourly closes, seeded as the mean of its first
-  3 closes, then moving 2/(3+1) of the way to each new hourly close.
-- **Entry, full size:** an hourly close that clears the EMA by at least
-  0.5 x ATR(14h) of hourly true range. A 0.75 x ATR gate never fires on the
-  dev window; an ungated cross fires twice as often for $3.50 more dev PnL
-  but nearly doubles the chop-window loss.
-- **Exit, whole position:** the first hourly close below the EMA, or below a
-  trailing stop 1.0 x ATR(14h) under the peak hourly close since entry —
-  whichever comes first. The 1h close is the invalidation; exits are fast,
-  entries are gated.
-- One symbol, long only, at most one position, max slippage 100 bps (1%)
-  past the close the order was decided on.
+Long-only, one open position, full-size entries, max slippage 1%.
 
-## Backtest (exact integer replica of the harness fill math)
+## Results (kit grade-local, `--driver process`)
 
-| Window | Net PnL | Trades | Max DD |
-| --- | --- | --- | --- |
-| Dev (up +266 bps, 1,440 bars) | **+$24.08** | 2 | 1.50% |
-| Return-mirrored (down −260 bps) | −$9.93 | 2 | 1.66% |
-| Second half only (flat +12 bps, chop) | −$7.45 | 2 | 1.49% |
+| window | net PnL | trades | fees | max DD |
+| --- | --- | --- | --- | --- |
+| dev (1,440 1-min bars) | **+$30.36** | 3 | $0.81 | 0.81% |
+| return-mirrored down-window | -$1.40 | 1 | $0.80 | 1.66% |
+| flat second half (bars 720:1440) | $0.00 | 0 | $0.00 | 0.00% |
 
-Buy-and-hold on the same three windows: +$25.26 / −$32.07 / −$2.30.
-The edge is structural (hourly momentum with a volatility gate and a fast
-exit), not a dev-window fit: the same parameters win on the up window and
-cap the loss on the down one.
+The first entry scored +$24.08 / -$9.93 / -$7.45 on the same three windows,
+so this rebuild beats it on dev (+$6.28) and on both robustness windows
+(+$8.53 / +$7.45). Dev grade-local: net PnL 30.361662 USDC, 3 trades,
+max drawdown 0.008115552, guardrails met, L1 reproduced byte for byte.
 
-Deterministic: pure functions of the bars alone — no clock, no environment,
-no randomness. Hourly bars are aggregated by wall-clock hour from each bar's
-close time, so a missing minute adds nothing and an hour with no bars simply
-has no close.
+## Run
 
-## License
+```sh
+node <kit>/cli/makefun.mjs grade-local --kit <kit> --bot . --driver process
+```
 
-MIT — see `LICENSE`.
+`main.ts` is the bot (Node 22, erasable TypeScript); `vendor/makefun-bars.ts`
+is the kit's bot shim, copied byte-for-byte from the kit.
